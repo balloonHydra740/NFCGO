@@ -7,7 +7,7 @@ Jetpack Compose + Material 3，单 Activity，无网络依赖。
 - **源码**：https://github.com/balloonHydra740/NFCGO
 - **许可证**：GNU General Public License v3.0 or later
 - **包名**：`balloonHydra740.nfcgo.android.app`
-- **版本**：1.0（versionCode 1）
+- **版本**：1.1（versionCode 8）
 - **minSdk / targetSdk**：26 / 37
 
 ## 功能
@@ -46,10 +46,10 @@ Jetpack Compose + Material 3，单 Activity，无网络依赖。
 
 ## 安装
 
-发布版 APK 位于 [`app/1.0/NFCGO-v1.0.apk`](app/1.0/NFCGO-v1.0.apk)。
+发布版 APK 位于 [`app/1.1/NFCGO-v1.1.apk`](app/1.1/NFCGO-v1.1.apk)。
 
 ```bash
-adb install -r app/1.0/NFCGO-v1.0.apk
+adb install -r app/1.1/NFCGO-v1.1.apk
 ```
 
 也可以把 APK 传到手机后手动安装（需允许安装未知来源）。
@@ -86,20 +86,20 @@ keyPassword=******
 
 ## 权限
 
-| 权限  | 用途  |
-| --- | --- |
-| `NFC` | 读取/写入 NFC 标签 |
-| `VIBRATE` | 操作反馈 |
-| `CAMERA` | 扫描 Wi-Fi 二维码 |
-| `ACCESS_FINE_LOCATION` | 读取当前 Wi-Fi 名称（Android 系统限制） |
-| `NEARBY_WIFI_DEVICES` | Android 13+ Wi-Fi 相关 |
-| `BLUETOOTH` / `BLUETOOTH_CONNECT` | 读取已配对蓝牙设备 |
-| `REQUEST_DELETE_PACKAGES` | “不同意条款”时跳转卸载自身 |
+| 权限                                | 用途                          |
+| --------------------------------- | --------------------------- |
+| `NFC`                             | 读取/写入 NFC 标签                |
+| `VIBRATE`                         | 操作反馈                        |
+| `CAMERA`                          | 扫描 Wi-Fi 二维码                |
+| `ACCESS_FINE_LOCATION`            | 读取当前 Wi-Fi 名称（Android 系统限制） |
+| `NEARBY_WIFI_DEVICES`             | Android 13+ Wi-Fi 相关        |
+| `BLUETOOTH` / `BLUETOOTH_CONNECT` | 读取已配对蓝牙设备                   |
+| `REQUEST_DELETE_PACKAGES`         | “不同意条款”时跳转卸载自身              |
 
 ## 目录
 
 ```
-app/1.0/           发布 APK 与版本说明
+app/1.1/           发布 APK 与版本说明
 source/            完整 Android 工程（可直接用 Android Studio 打开）
 docs/              攻击与写入说明、界面截图
 tools/             Crypto1 / mfkey64 Python 参考实现（交叉验证）
