@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<host-nfc-f-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/hce_f_desc"
+    android:requireDeviceUnlock="false">
+    <system-code-filter android:name="12FC" />
+    <system-code-filter android:name="0003" />
+    <system-code-filter android:name="8005" />
+    <system-code-filter android:name="8008" />
+    <system-code-filter android:name="FE00" />
+</host-nfc-f-service>

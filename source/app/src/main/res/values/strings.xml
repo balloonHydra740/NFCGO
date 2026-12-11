@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">NFCGO</string>
+    <string name="hce_desc">NFCGO 卡模拟（授权安全测试用）</string>
+    <string name="hce_f_desc">NFCGO NFC-F 卡模拟（授权安全测试用）</string>
+</resources>
