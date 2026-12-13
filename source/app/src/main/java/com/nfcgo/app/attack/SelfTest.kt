@@ -11,6 +11,8 @@ import android.content.Intent
 import android.util.Log
 import com.nfcgo.app.data.BlockData
 import com.nfcgo.app.nfc.music.MusicLinks
+import com.nfcgo.app.nfc.media.MediaLinks
+import com.nfcgo.app.nfc.media.MediaEntryType
 import com.nfcgo.app.nfc.ndef.NdefStudio
 import com.nfcgo.app.nfc.wifi.WifiHelper
 import com.nfcgo.app.nfc.media.MediaCompressor
@@ -159,6 +161,96 @@ object SelfTest {
             }
             check("未知链接不误判") {
                 MusicLinks.detect("https://example.com/song?id=1") == null
+            }
+
+            // 主流媒体解析（离线，只测 URL 识别与 Draft 构建）
+            val ytVideo = MediaLinks.detect(
+                "分享 https://www.youtube.com/watch?v=APIXKzYgImM&list=RDh3EJICKwITw",
+            )
+            check("YouTube 视频双模式") {
+                ytVideo?.type == MediaEntryType.VIDEO &&
+                    ytVideo.id == "APIXKzYgImM" &&
+                    ytVideo.uri == "https://www.youtube.com/watch?v=APIXKzYgImM" &&
+                    ytVideo.deepLink == "vnd.youtube://APIXKzYgImM"
+            }
+            val ytShort = MediaLinks.detect("https://youtu.be/APIXKzYgImM")
+            check("YouTube 短链") {
+                ytShort?.type == MediaEntryType.VIDEO && ytShort.id == "APIXKzYgImM"
+            }
+            val ytChannel = MediaLinks.detect("https://www.youtube.com/@CG5")
+            check("YouTube 频道主页") {
+                ytChannel?.type == MediaEntryType.PROFILE && ytChannel.id == "CG5"
+            }
+            val ghRepo = MediaLinks.detect("https://github.com/balloonHydra740/NFCGO")
+            check("GitHub 仓库") {
+                ghRepo?.type == MediaEntryType.REPOSITORY &&
+                    ghRepo.id == "balloonHydra740/NFCGO"
+            }
+            val ghUser = MediaLinks.detect("https://github.com/balloonHydra740")
+            check("GitHub 个人主页") {
+                ghUser?.type == MediaEntryType.PROFILE && ghUser.id == "balloonHydra740"
+            }
+            val xPost = MediaLinks.detect("https://x.com/YunJiu/status/2131930604841079081")
+            check("X 推文双模式") {
+                xPost?.type == MediaEntryType.POST &&
+                    xPost.id == "2131930604841079081" &&
+                    xPost.uri == "https://x.com/YunJiu/status/2131930604841079081" &&
+                    xPost.deepLink == "twitter://status?id=2131930604841079081"
+            }
+            val xUser = MediaLinks.detect("https://x.com/YunJiu")
+            check("X 个人主页") {
+                xUser?.type == MediaEntryType.PROFILE && xUser.id == "YunJiu"
+            }
+            val biliVideo = MediaLinks.detect(
+                "【标题】 https://www.bilibili.com/video/BV1vZycztE4F/?share_source=copy_web",
+            )
+            check("B站 视频双模式") {
+                biliVideo?.type == MediaEntryType.VIDEO &&
+                    biliVideo.id == "BV1vZycztE4F" &&
+                    biliVideo.uri == "https://www.bilibili.com/video/BV1vZycztE4F" &&
+                    biliVideo.deepLink == "bilibili://video/BV1vZycztE4F"
+            }
+            val biliSpace = MediaLinks.detect("https://space.bilibili.com/8047632")
+            check("B站 个人空间") {
+                biliSpace?.type == MediaEntryType.PROFILE && biliSpace.id == "8047632"
+            }
+            val xhsNote = MediaLinks.detect(
+                "口令 😆 https://www.xiaohongshu.com/explore/6b1cbb5e0000000014022744?xsec_token=ABC",
+            )
+            check("小红书 笔记保留 token") {
+                xhsNote?.type == MediaEntryType.POST &&
+                    xhsNote.uri.contains("xsec_token=ABC")
+            }
+            val xhsUser = MediaLinks.detect(
+                "https://www.xiaohongshu.com/user/profile/66d86d21000000001d03004c",
+            )
+            check("小红书 个人主页") {
+                xhsUser?.type == MediaEntryType.PROFILE &&
+                    xhsUser.id == "66d86d21000000001d03004c"
+            }
+            val dyUser = MediaLinks.detect(
+                "https://www.douyin.com/user/MS4wLjABAAAA3y0gs9xhygmvZhVEHWt5Y4aLHi9KooKSNxVQ2pslu10",
+            )
+            check("抖音 个人主页") {
+                dyUser?.type == MediaEntryType.PROFILE &&
+                    dyUser.id?.startsWith("MS4w") == true
+            }
+            val dyVideo = MediaLinks.detect(
+                "https://www.douyin.com/user/MS4wLjABAAAAxxx?modal_id=7716036139077376635",
+            )
+            check("抖音 视频弹窗") {
+                dyVideo?.type == MediaEntryType.VIDEO &&
+                    dyVideo.id == "7716036139077376635"
+            }
+            check("媒体平台不误判普通网址") {
+                MediaLinks.detect("https://example.com/video/BV1vZycztE4F") == null
+            }
+            val mediaDraft = NdefStudio.build(
+                NdefStudio.Draft.MediaLink("https://www.youtube.com/watch?v=APIXKzYgImM", "YouTube"),
+            ).getOrNull()
+            check("媒体 Draft 构建") {
+                val r = mediaDraft?.message?.records?.firstOrNull()
+                r != null && String(r.type) == "U" && r.payload.isNotEmpty()
             }
             val dedupe = NdefStudio.build(
                 NdefStudio.Draft.AppLaunch("com.nfcgo.app"),
@@ -330,12 +422,20 @@ object SelfTest {
 class SelfTestReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext
+        // onReceive 返回后 BroadcastReceiver 不再活跃，系统随时可能回收进程，
+        // 直接起线程跑长自检可能在写完结果前被杀掉。goAsync() 持有 PendingResult
+        // 直到自检线程结束，保证结果能落盘。
+        val pending = goAsync()
         Thread {
-            val lines = runCatching { SelfTest.runAll() }
-                .getOrElse { listOf("自检异常：${it.stackTraceToString()}") }
-            lines.forEach { Log.i(SelfTest.TAG, it) }
-            SelfTest.writeLog(app, lines)
-            Log.i(SelfTest.TAG, "DONE ")
+            try {
+                val lines = runCatching { SelfTest.runAll() }
+                    .getOrElse { listOf("自检异常：${it.stackTraceToString()}") }
+                lines.forEach { Log.i(SelfTest.TAG, it) }
+                SelfTest.writeLog(app, lines)
+                Log.i(SelfTest.TAG, "DONE ")
+            } finally {
+                pending.finish()
+            }
         }.start()
     }
 }

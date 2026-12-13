@@ -47,6 +47,9 @@ object NdefStudio {
         /** 音乐：URI 深链 + 可选 AAR，点卡后由音乐 App 打开对应曲目。 */
         data class Music(val uri: String, val appLabel: String = "") : Draft
 
+        /** 主流媒体：规范链接或 App 深链 + 可选 AAR，点卡后打开视频 / 主页 / 仓库。 */
+        data class MediaLink(val uri: String, val appLabel: String = "") : Draft
+
         /** 名片：vCard 3.0，联系人 App 可直接识别。 */
         data class Contact(
             val name: String,
@@ -169,6 +172,11 @@ object NdefStudio {
             NdefRecord.createUri(draft.uri.trim())
         }
 
+        is Draft.MediaLink -> {
+            require(draft.uri.isNotBlank()) { "媒体链接为空" }
+            NdefRecord.createUri(draft.uri.trim())
+        }
+
         is Draft.Contact -> {
             require(draft.name.isNotBlank() || draft.phone.isNotBlank()) {
                 "姓名和电话至少填一个"
@@ -189,6 +197,7 @@ object NdefStudio {
         is Draft.AppShortcut -> "应用捷径：${draft.pkg}/${draft.path}"
         is Draft.Media -> "文件：${draft.mime} · ${draft.bytes.size} 字节"
         is Draft.Music -> "音乐：${draft.appLabel.ifBlank { "链接" }} · ${draft.uri.take(48)}"
+        is Draft.MediaLink -> "媒体：${draft.appLabel.ifBlank { "链接" }} · ${draft.uri.take(48)}"
         is Draft.Contact -> "名片：${draft.name}${if (draft.org.isNotBlank()) " · ${draft.org}" else ""}"
     }
 

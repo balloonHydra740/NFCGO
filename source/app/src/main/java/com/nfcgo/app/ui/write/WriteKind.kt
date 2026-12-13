@@ -21,6 +21,7 @@ enum class WriteKind(
     App("启动应用", "包名可手填或选已安装", "应"),
     Shortcut("应用捷径", "深链 + 应用直达", "链"),
     Music("音乐", "粘贴链接，唤起并播放", "乐"),
+    MediaLink("主流媒体", "B站/抖音/小红书/YouTube等", "媒"),
     Contact("名片", "vCard 联系人信息", "名"),
     Image("图片", "压缩后写入标签", "图", "image/*"),
     Audio("音频", "转 AAC 后写入", "音", "audio/*"),

@@ -39,11 +39,25 @@ object CardRepository {
         val target = File(dir, "${card.id}.json")
         // 先写临时文件再原子替换，避免写到一半失败留下半个 JSON，
         // 下次 reload 时这张卡就永久丢失了。
+        // 注意：不能「先 delete 再 renameTo」——delete 成功后 rename 若失败（卡顿 /
+        // 权限 / 文件被占用），旧卡就没了。用 Files.move 的 ATOMIC_MOVE 一次性替换，
+        // 要么整份换掉要么原文件完好；不支持原子移动时退回 REPLACE_EXISTING。
         val tmp = File(dir, "${card.id}.json.tmp")
         val ok = runCatching {
             tmp.writeText(card.toJson().toString())
-            if (target.exists()) target.delete()
-            tmp.renameTo(target)
+            try {
+                java.nio.file.Files.move(
+                    tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                )
+            }
+            true
         }.getOrDefault(false)
         if (!ok) {
             runCatching { tmp.delete() }

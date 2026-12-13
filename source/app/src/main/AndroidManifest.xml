@@ -20,9 +20,12 @@
         </intent>
     </queries>
 
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.NFC" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Android 12+ 必须同时声明 COARSE，否则 FINE 权限申请会被系统直接拒绝 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission
         android:name="android.permission.NEARBY_WIFI_DEVICES"
@@ -93,12 +96,7 @@
                 android:resource="@xml/hostnfcfservice" />
         </service>
 
-        <receiver
-            android:name="com.nfcgo.app.attack.SelfTestReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.nfcgo.app.SELFTEST" />
-            </intent-filter>
-        </receiver>
+        <!-- 自检入口只在 debug 构建暴露（src/debug/AndroidManifest.xml）：
+             正式版不导出 receiver，避免任意应用发广播触发自检。 -->
     </application>
 </manifest>

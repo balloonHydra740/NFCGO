@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  仅 debug 构建：暴露自检广播入口，方便用
+    adb shell am broadcast -a com.nfcgo.app.SELFTEST
+  跑离线自检。release 构建不包含该 receiver，避免任意应用触发自检逻辑。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="com.nfcgo.app.attack.SelfTestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.nfcgo.app.SELFTEST" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

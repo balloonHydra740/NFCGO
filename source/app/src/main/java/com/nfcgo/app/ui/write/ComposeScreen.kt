@@ -234,6 +234,7 @@ private fun iconFor(kind: WriteKind) = when (kind) {
     WriteKind.App -> Icons.Default.Apps
     WriteKind.Shortcut -> Icons.Default.Link
     WriteKind.Music -> Icons.Default.MusicNote
+    WriteKind.MediaLink -> Icons.Default.Link
     WriteKind.Contact -> Icons.Default.ContactMail
     WriteKind.Image -> Icons.Default.Photo
     WriteKind.Audio -> Icons.Default.AudioFile

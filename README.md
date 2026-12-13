@@ -1,13 +1,13 @@
 # NFCGO
 
 安卓原生 NFC 工具：读卡、卡包、复制、NDEF 写入，以及面向门禁 / 智能卡安全测试的攻击与模拟能力（需有授权）。
-Jetpack Compose + Material 3，单 Activity，无网络依赖。
+Jetpack Compose + Material 3，单 Activity。核心功能离线可用；仅「音乐 / 主流媒体」解析短链时按需联网。
 
 - **作者**：荣荣（balloonHydra740）
 - **源码**：https://github.com/balloonHydra740/NFCGO
 - **许可证**：GNU General Public License v3.0 or later
 - **包名**：`balloonHydra740.nfcgo.android.app`
-- **版本**：1.1（versionCode 8）
+- **版本**：1.2（versionCode 11）
 - **minSdk / targetSdk**：26 / 37
 
 ## 功能
@@ -46,10 +46,10 @@ Jetpack Compose + Material 3，单 Activity，无网络依赖。
 
 ## 安装
 
-发布版 APK 位于 [`app/1.1/NFCGO-v1.1.apk`](app/1.1/NFCGO-v1.1.apk)。
+发布版 APK 位于 [`app/1.2/NFCGO-v1.2.apk`](app/1.2/NFCGO-v1.2.apk)（含 SHA256SUMS 校验）。
 
 ```bash
-adb install -r app/1.1/NFCGO-v1.1.apk
+adb install -r app/1.2/NFCGO-v1.2.apk
 ```
 
 也可以把 APK 传到手机后手动安装（需允许安装未知来源）。
@@ -99,7 +99,7 @@ keyPassword=******
 ## 目录
 
 ```
-app/1.1/           发布 APK 与版本说明
+app/1.0/ app/1.1/ app/1.2/   各版本发布 APK、README 与 SHA256SUMS
 source/            完整 Android 工程（可直接用 Android Studio 打开）
 docs/              攻击与写入说明、界面截图
 tools/             Crypto1 / mfkey64 Python 参考实现（交叉验证）

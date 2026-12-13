@@ -26,6 +26,8 @@ object BluetoothHelper {
     }
 
     fun isBluetoothOn(context: Context): Boolean = runCatching {
+        // Android 12+ 读 adapter 状态也要求 BLUETOOTH_CONNECT，没权限直接当未开启
+        if (!hasPermission(context)) return false
         val manager = context.applicationContext
             .getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         manager?.adapter?.isEnabled == true
@@ -38,7 +40,12 @@ object BluetoothHelper {
         }
     }
 
-    /** 已配对设备；无权限或蓝牙关闭时返回空列表（不抛异常）。 */
+    /**
+     * 已配对设备；无权限或蓝牙关闭时返回空列表（不抛异常）。
+     * 下面访问 bondedDevices / device.name 均已先做 [hasPermission] 检查并用 runCatching 兜底，
+     * lint 的 MissingPermission 是静态检查看不穿 runCatching，这里显式说明。
+     */
+    @android.annotation.SuppressLint("MissingPermission")
     fun pairedDevices(context: Context): List<Paired> {
         if (!hasPermission(context)) return emptyList()
         if (!isBluetoothOn(context)) return emptyList()

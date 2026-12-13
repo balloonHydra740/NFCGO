@@ -165,6 +165,7 @@ object NfcHub {
     }
 
     fun beginWrite(card: NfcCard, copyKeys: Boolean) {
+        attackRequest = null // 防止残留的攻击请求在贴卡时被抢先执行
         copyKeysFlag = copyKeys
         writeCard = card
         ndefMessage = null
@@ -176,6 +177,7 @@ object NfcHub {
 
     /** 写入一段 NDEF 内容（文本 / Wi-Fi / 网址 / 媒体…）。 */
     fun beginNdefWrite(message: NdefMessage, label: String) {
+        attackRequest = null // 防止残留的攻击请求在贴卡时被抢先执行
         ndefMessage = message
         ndefLabel = label
         writeCard = null
@@ -248,11 +250,18 @@ object NfcHub {
         attackProgress = null
         cloneSummary = null
 
+        // 日志由单条攻击线程顺序写入，UI 只取最后 14~16 行展示。
+        // 原来每行都 (attackLog + line).takeLast(300) 复制整份旧列表（O(n²) 分配）；
+        // 改为就地维护小环形缓冲，只保留 UI 用得到的行数，显著降低 GC 压力。
+        val logBuffer = ArrayDeque<String>(32)
         fun log(line: String) {
-            attackLog = (attackLog + line).takeLast(300)
+            logBuffer.addLast(line)
+            if (logBuffer.size > 24) logBuffer.removeFirst()
+            attackLog = logBuffer.toList()
         }
 
         Thread {
+            var succeeded = false
             try {
                 val report = when (req.kind) {
                     AttackKind.Darkside -> MifareAttack.darkside(tag, ::log)
@@ -374,6 +383,7 @@ object NfcHub {
                         )
                     }
                 }
+                succeeded = report.ok
                 attackReport = report
             } catch (e: Exception) {
                 attackReport = AttackReport(
@@ -385,7 +395,8 @@ object NfcHub {
             } finally {
                 attackRunning = false
                 attackProgress = null
-                vibrate(context, ok = true)
+                // 按实际结果震动：原来恒为 ok=true，失败/异常也响成功音，误导用户。
+                vibrate(context, ok = succeeded)
             }
         }.start()
     }

@@ -93,7 +93,7 @@ object MifareAttack {
             repeat(8) { i ->
                 val probe = byteArrayOf(0x60, 0x00)
                 runCatching { nfcA.transceive(probe) }
-                val crafted = ByteArray(8) { 0x00 }
+                val crafted = ByteArray(8)
                 crafted[0] = (i * 0x11).toByte()
                 val resp = runCatching { nfcA.transceive(crafted) }.getOrNull()
                 if (resp != null && resp.size == 1 && resp[0] == 0x04.toByte()) parityOracle++
@@ -192,7 +192,7 @@ object MifareAttack {
                     if (nt != null && nt.size == 4) {
                         samples += Crypto1.bytesToInt(nt)
                         // 发送选定的密文，捕获标签响应（嵌套采集的核心）
-                        runCatching { nfcA.transceive(ByteArray(4) { 0x00 }) }
+                        runCatching { nfcA.transceive(ByteArray(4)) }
                     }
                     timing += (System.nanoTime() - t0) / 1e6
                 }

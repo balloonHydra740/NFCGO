@@ -74,6 +74,7 @@ import com.nfcgo.app.nfc.apps.InstalledApps
 import com.nfcgo.app.nfc.ndef.NdefStudio
 import com.nfcgo.app.nfc.media.MediaCompressor
 import com.nfcgo.app.nfc.music.MusicLinks
+import com.nfcgo.app.nfc.media.MediaLinks
 import com.nfcgo.app.nfc.wifi.WifiHelper
 import com.nfcgo.app.ui.common.SectionHeader
 import com.nfcgo.app.ui.components.AnimatedSection
@@ -98,6 +99,15 @@ class WriterState {
     var musicServiceName by mutableStateOf<String?>(null)
     var musicResolved by mutableStateOf<MusicLinks.Resolved?>(null)
     var musicNote by mutableStateOf("")
+    var musicBusy by mutableStateOf(false)
+
+    var mediaLinkUrl by mutableStateOf("")
+    var mediaLinkServiceName by mutableStateOf<String?>(null)
+    var mediaLinkResolved by mutableStateOf<MediaLinks.Resolved?>(null)
+    var mediaLinkNote by mutableStateOf("")
+    var mediaLinkBusy by mutableStateOf(false)
+    // false = 标准 https 链接（不附加 AAR，走 App Links）；true = 官方 scheme + AAR 强制进 App
+    var mediaLinkForceApp by mutableStateOf(false)
 
     var mediaBytes by mutableStateOf<ByteArray?>(null)
     var mediaMime by mutableStateOf("")
@@ -116,9 +126,15 @@ class WriterState {
     var cNote by mutableStateOf("")
 
     fun currentMusic(): MusicLinks.Resolved? {
-        if (musicUrl.isBlank()) return null
+        val url = MusicLinks.extractUrl(musicUrl) ?: return null
         val chosen = musicServiceName?.let { MusicLinks.serviceByName(it) }
-        return if (chosen != null) MusicLinks.resolve(musicUrl, chosen) else MusicLinks.detect(musicUrl)
+        return if (chosen != null) MusicLinks.resolve(url, chosen) else MusicLinks.detect(url)
+    }
+
+    fun currentMediaLink(): MediaLinks.Resolved? {
+        val url = MediaLinks.extractUrl(mediaLinkUrl) ?: return null
+        val chosen = mediaLinkServiceName?.let { MediaLinks.serviceByName(it) }
+        return MediaLinks.detect(url, chosen)
     }
 
     fun toDraft(kind: WriteKind): NdefStudio.Draft = when (kind) {
@@ -132,8 +148,16 @@ class WriterState {
         WriteKind.App -> NdefStudio.Draft.AppLaunch(appPkg)
         WriteKind.Shortcut -> NdefStudio.Draft.AppShortcut(appPkg, f2)
         WriteKind.Music -> NdefStudio.Draft.Music(
-            currentMusic()?.uri ?: MusicLinks.normalize(musicUrl),
+            currentMusic()?.uri
+                ?: MusicLinks.extractUrl(musicUrl)?.let { MusicLinks.normalize(it) }
+                ?: "",
             musicResolved?.service?.name ?: "",
+        )
+        WriteKind.MediaLink -> NdefStudio.Draft.MediaLink(
+            currentMediaLink()?.let { if (mediaLinkForceApp && it.deepLink != null) it.deepLink else it.uri }
+                ?: MediaLinks.extractUrl(mediaLinkUrl)?.let { MediaLinks.normalize(it) }
+                ?: "",
+            currentMediaLink()?.service?.name ?: "",
         )
         WriteKind.Contact -> NdefStudio.Draft.Contact(
             cName, cOrg, cTitle, cPhone, cEmail, cUrl, cAddress, cNote,
@@ -172,6 +196,10 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
 
     val aarPackage: String? = when (kind) {
         WriteKind.Music -> state.currentMusic()?.service?.pkg
+        // 媒体标准链接模式不附加 AAR：AAR 匹配不到 intent 过滤器时会直接拉起 App 首页并丢掉 URI。
+        // 只有「强制进 App」模式才附加 AAR + 官方 scheme。
+        WriteKind.MediaLink ->
+            if (state.mediaLinkForceApp) state.currentMediaLink()?.service?.pkg else null
         WriteKind.App -> null // 主记录就是 AAR
         else -> aarPkg.takeIf { aarOn }
     }
@@ -256,6 +284,7 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                         WriteKind.App -> AppEditor(state, onPick = { showAppPicker = true })
                         WriteKind.Shortcut -> ShortcutEditor(state, onPick = { showAppPicker = true })
                         WriteKind.Music -> MusicEditor(state, context)
+                        WriteKind.MediaLink -> MediaLinkEditor(state, context)
                         WriteKind.Contact -> ContactEditor(state)
                         WriteKind.Image, WriteKind.Audio, WriteKind.File ->
                             MediaEditor(state, kind, target, scope, context)
@@ -266,7 +295,7 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
             AnimatedSection(2) {
                 Column(Modifier.fillMaxWidth()) {
                     Spacer(Modifier.height(14.dp))
-                    if (kind != WriteKind.Music && kind != WriteKind.App) {
+                    if (kind != WriteKind.Music && kind != WriteKind.MediaLink && kind != WriteKind.App) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("附加 AAR（未安装时跳应用商店）",
@@ -285,6 +314,12 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                     } else if (kind == WriteKind.Music) {
                         Text(
                             "音乐卡片会自动附加对应音乐 App 的 AAR，点卡后直接唤起 App。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (kind == WriteKind.MediaLink) {
+                        Text(
+                            "默认写标准 https 链接（碰卡走 App Links，最稳）；可在上方切换「强制进 App」用官方 scheme + AAR。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -378,7 +413,7 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                         },
                         enabled = NfcHub.writePhase != WritePhase.Waiting,
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("写入标签（贴卡）") }
+                    ) { Text("写入卡片") }
 
                     Spacer(Modifier.height(16.dp))
                     AnimatedVisibility(
@@ -397,13 +432,17 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                                 Column(Modifier.padding(16.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            if (r.ok) Icons.Default.CheckCircle
+                                            if (r.ok && r.verified) Icons.Default.CheckCircle
                                             else Icons.Default.Warning,
                                             contentDescription = null,
                                         )
                                         Spacer(Modifier.width(10.dp))
                                         Text(
-                                            if (r.ok) "NDEF 写入完成" else "NDEF 写入失败",
+                                            when {
+                                                !r.ok -> "NDEF 写入失败"
+                                                !r.verified -> "NDEF 已写入，回读未通过"
+                                                else -> "NDEF 写入完成"
+                                            },
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
                                         )
@@ -860,9 +899,10 @@ private fun ShortcutEditor(s: WriterState, onPick: () -> Unit) {
 
 @Composable
 private fun MusicEditor(s: WriterState, context: android.content.Context) {
+    val scope = rememberCoroutineScope()
     Text(
-        "从音乐 App 复制分享链接（网易云 / QQ 音乐 / 酷狗 / 酷我 / Spotify…），" +
-            "贴进来自动识别曲目并生成深链；点卡后由对应 App 打开并播放。",
+        "把音乐 App 的整段分享口令直接粘进来（例如「分享XX的单曲…: https://… (来自@网易云音乐)」），" +
+            "自动提取链接、展开短链、识别曲目并生成深链。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -870,8 +910,9 @@ private fun MusicEditor(s: WriterState, context: android.content.Context) {
     OutlinedTextField(
         value = s.musicUrl,
         onValueChange = { s.musicUrl = it; s.musicResolved = null },
-        label = { Text("歌曲分享链接") },
+        label = { Text("歌曲分享链接 / 整段口令") },
         modifier = Modifier.fillMaxWidth(),
+        minLines = 2,
     )
     Spacer(Modifier.height(8.dp))
     Text("目标音乐软件", style = MaterialTheme.typography.bodySmall,
@@ -896,12 +937,50 @@ private fun MusicEditor(s: WriterState, context: android.content.Context) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = {
-                val r = s.currentMusic()
-                s.musicResolved = r
-                s.musicNote = r?.note ?: "无法识别该链接：换一个音乐 App 或检查链接"
+                scope.launch {
+                    s.musicBusy = true
+                    val extracted = MusicLinks.extractUrl(s.musicUrl)
+                    if (extracted == null) {
+                        s.musicResolved = null
+                        s.musicNote = "粘贴内容里没找到 http(s) 链接"
+                    } else {
+                        var prefix = ""
+                        val chosen = s.musicServiceName?.let { MusicLinks.serviceByName(it) }
+                        val needExpand = MusicLinks.shouldExpand(extracted, chosen)
+                        var finalUrl = if (needExpand) {
+                            val expanded = withContext(Dispatchers.IO) {
+                                MusicLinks.expandShortLink(extracted)
+                            }
+                            if (expanded.isSuccess) {
+                                val final = expanded.getOrThrow()
+                                if (final != extracted) prefix = "已展开链接 → "
+                                final
+                            } else {
+                                val reason = expanded.exceptionOrNull()?.message ?: "网络错误"
+                                prefix = "链接展开失败（$reason），按原链接写入；"
+                                extracted
+                            }
+                        } else extracted
+                        // 展开后仍没识别出曲目 ID（如酷狗 chain= 分享页不跳转），抓页面里的 JSON 兜底
+                        if (MusicLinks.detect(finalUrl, chosen)?.songId == null) {
+                            val probed = withContext(Dispatchers.IO) {
+                                MusicLinks.probePageForId(finalUrl)
+                            }
+                            if (probed != null) {
+                                finalUrl = probed
+                                prefix += "已从分享页提取曲目 → "
+                            }
+                        }
+                        s.musicUrl = finalUrl
+                        val r = s.currentMusic()
+                        s.musicResolved = r
+                        s.musicNote = prefix + (r?.note ?: "该平台暂未收录，将写入真实链接，由系统 App Links 打开")
+                    }
+                    s.musicBusy = false
+                }
             },
-            enabled = s.musicUrl.isNotBlank(),
-        ) { Text("解析链接") }
+            enabled = s.musicUrl.isNotBlank() && !s.musicBusy,
+        ) { Text(if (s.musicBusy) "解析中…" else "解析链接") }
         OutlinedButton(
             onClick = {
                 val r = s.musicResolved ?: return@OutlinedButton
@@ -954,6 +1033,162 @@ private fun MusicEditor(s: WriterState, context: android.content.Context) {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+}
+
+@Composable
+private fun MediaLinkEditor(s: WriterState, context: android.content.Context) {
+    val scope = rememberCoroutineScope()
+    Text(
+        "把分享口令、短链或深链直接粘进来（B站 / 抖音 / 小红书 / YouTube / X / GitHub），" +
+            "自动展开短链、识别视频 / 主页 / 仓库并生成规范链接。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(6.dp))
+    OutlinedTextField(
+        value = s.mediaLinkUrl,
+        onValueChange = { s.mediaLinkUrl = it; s.mediaLinkResolved = null },
+        label = { Text("分享口令 / 链接 / 深链") },
+        modifier = Modifier.fillMaxWidth(),
+        minLines = 2,
+    )
+    Spacer(Modifier.height(8.dp))
+    Text("目标平台", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FilterChip(
+            selected = s.mediaLinkServiceName == null,
+            onClick = { s.mediaLinkServiceName = null; s.mediaLinkResolved = null },
+            label = { Text("自动") },
+        )
+        MediaLinks.services.forEach { svc ->
+            FilterChip(
+                selected = s.mediaLinkServiceName == svc.name,
+                onClick = { s.mediaLinkServiceName = svc.name; s.mediaLinkResolved = null },
+                label = { Text(svc.name) },
+            )
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = {
+                scope.launch {
+                    s.mediaLinkBusy = true
+                    val extracted = MediaLinks.extractUrl(s.mediaLinkUrl)
+                    if (extracted == null) {
+                        s.mediaLinkResolved = null
+                        s.mediaLinkNote = "粘贴内容里没找到 http(s) 链接"
+                    } else {
+                        val chosen = s.mediaLinkServiceName?.let { MediaLinks.serviceByName(it) }
+                        var prefix = ""
+                        var finalUrl = extracted
+                        val needExpand = MediaLinks.isShortLink(extracted) ||
+                            MediaLinks.detect(extracted, chosen)?.id == null
+                        if (needExpand) {
+                            val expanded = withContext(Dispatchers.IO) {
+                                MediaLinks.expandShortLink(extracted)
+                            }
+                            if (expanded.isSuccess) {
+                                val final = expanded.getOrThrow()
+                                if (final != extracted) prefix = "已展开短链 → "
+                                finalUrl = final
+                            } else {
+                                val reason = expanded.exceptionOrNull()?.message ?: "网络错误"
+                                prefix = "短链展开失败（$reason），按原链接写入；"
+                            }
+                        }
+                        val r = MediaLinks.detect(finalUrl, chosen)
+                        s.mediaLinkUrl = finalUrl
+                        s.mediaLinkResolved = r
+                        // 默认标准 https 模式；不自动开启「强制进 App」，由用户按需切换
+                        s.mediaLinkNote = prefix + (r?.note ?: "该平台暂未收录，将写入原链接")
+                    }
+                    s.mediaLinkBusy = false
+                }
+            },
+            enabled = s.mediaLinkUrl.isNotBlank() && !s.mediaLinkBusy,
+        ) { Text(if (s.mediaLinkBusy) "解析中…" else "解析链接") }
+        OutlinedButton(
+            onClick = {
+                val r = s.mediaLinkResolved ?: return@OutlinedButton
+                val target = if (s.mediaLinkForceApp && r.deepLink != null) r.deepLink else r.uri
+                val ok = MediaLinks.canOpenLocally(context, target)
+                s.mediaLinkNote = if (ok) "本机可以打开：${target.take(64)}"
+                else "本机没有能处理该链接的 App（仍可写入，换机后生效）"
+            },
+            enabled = s.mediaLinkResolved != null,
+        ) { Text("本机测试") }
+    }
+    AnimatedVisibility(
+        visible = s.mediaLinkResolved != null,
+        enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 8 },
+        exit = fadeOut(tween(120)),
+    ) {
+        s.mediaLinkResolved?.let { r ->
+            Column {
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                ) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text(
+                            "${r.service.name} · ${r.type.label}${r.id?.let { " · $it" } ?: ""}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "网页链接：${r.uri}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        r.deepLink?.let {
+                            Text(
+                                "官方 scheme：$it",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("强制进 App", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (s.mediaLinkForceApp)
+                                "写官方 scheme + AAR：必定唤起 App，但可能停在首页"
+                            else
+                                "关：写标准 https，碰卡走 App Links（最稳，推荐）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = s.mediaLinkForceApp,
+                        onCheckedChange = { s.mediaLinkForceApp = it },
+                        enabled = r.deepLink != null,
+                    )
+                }
+            }
+        }
+    }
+    if (s.mediaLinkNote.isNotBlank()) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            s.mediaLinkNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

@@ -220,6 +220,12 @@ private fun HeaderCard(
     onTools: () -> Unit,
     onM1: () -> Unit,
 ) {
+    // 用 LocalConfiguration 观察 locale：切换系统语言时日期格式会跟着变，
+    // 直接 Locale.getDefault() 不可观察，切换语言不会重组。
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
+    val createdText = remember(card.createdAt, locale) {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", locale).format(Date(card.createdAt))
+    }
     ElevatedCard(
         Modifier.fillMaxWidth().pressFeedback(),
         shape = RoundedCornerShape(20.dp),
@@ -246,8 +252,7 @@ private fun HeaderCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
-                            .format(Date(card.createdAt)),
+                        createdText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -126,7 +126,10 @@ object WifiHelper {
      * 已保存的 SSID 列表：仅 Android 9 及以下可能拿到（且没有密码）。
      * 新系统会返回空，UI 里只作为“补充提示”。
      */
+    /** 仅 Android 9 及以下可达（新系统上一行已直接返回），此时读取已保存网络需要定位权限，
+     *  清单里已声明且 runCatching 兜底；lint 的 MissingPermission 为静态误报。 */
     @Suppress("DEPRECATION")
+    @android.annotation.SuppressLint("MissingPermission")
     fun savedSsids(context: Context): List<String> {
         if (Build.VERSION.SDK_INT >= 29) return emptyList()
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager

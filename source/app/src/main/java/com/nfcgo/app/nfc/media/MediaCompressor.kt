@@ -222,10 +222,6 @@ object MediaCompressor {
 
     /**
      * 解码 → AAC-LC 重编码 → MP4 封装，返回文件字节。
-     * 只做码率压缩，不改采样率/声道（避免重采样引入的额外复杂度）。
-     */
-    /**
-     * 解码 → AAC-LC 重编码 → MP4 封装，返回文件字节。
      * 只压码率，不改采样率/声道，避免重采样带来额外故障点。
      */
     private fun transcodeAac(context: Context, uri: Uri, bitrate: Int): ByteArray {
