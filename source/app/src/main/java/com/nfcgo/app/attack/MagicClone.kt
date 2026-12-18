@@ -1,6 +1,7 @@
 package com.nfcgo.app.attack
 
 import com.nfcgo.app.nfc.Crypto1
+import com.nfcgo.app.nfc.MifareSafety
 import com.nfcgo.app.nfc.hexToBytes
 import com.nfcgo.app.nfc.toHex
 import com.nfcgo.app.nfc.spacedHex
@@ -75,8 +76,13 @@ object MagicClone {
         fun writeBlockZero(data: ByteArray): Boolean {
             if (data.size != 16) return false
             if (authKeys(0) == null) return false
-            if (runCatching { mf.writeBlock(0, data); true }.getOrDefault(false)) {
-                onLog("块 0 直接写入成功（CUID / Gen2 魔法卡）")
+            // 只在源卡是 4 字节 UID 时按前 4 字节重算 BCC；7 字节 UID 的第 4 字节是 UID 本身，
+            // 按 4 字节去算会篡改 UID 导致卡认不出。长度取源卡转储，不是目标卡。
+            val sourceUidBytes = (card.uidHex.length / 2).coerceAtMost(7)
+            val safe = MifareSafety.fixBlock0Bcc(data, sourceUidBytes)
+            val bccNote = if (sourceUidBytes == 4) "，BCC 已校准" else "（7 字节 UID 原样写）"
+            if (runCatching { mf.writeBlock(0, safe); true }.getOrDefault(false)) {
+                onLog("块 0 直接写入成功（CUID / Gen2 魔法卡$bccNote）")
                 return true
             }
             runCatching { mf.close() }
@@ -98,9 +104,9 @@ object MagicClone {
             onLog("已发送 Gen1a 解锁序列：40 / 43")
             // 重新连接后认证状态已丢失，写块 0 前必须重新认证。
             if (authKeys(0) != null &&
-                runCatching { mf.writeBlock(0, data); true }.getOrDefault(false)
+                runCatching { mf.writeBlock(0, safe); true }.getOrDefault(false)
             ) {
-                onLog("解锁后块 0 写入成功（Gen1a 魔法卡）")
+                onLog("解锁后块 0 写入成功（Gen1a 魔法卡$bccNote）")
                 return true
             }
             return false
@@ -145,8 +151,17 @@ object MagicClone {
                     done++
                     continue
                 }
-                val data = b.hex.hexToBytes()
+                var data = b.hex.hexToBytes()
                 val globalIndex = firstBlock + b.index
+                // 尾块访问位非法会锁死扇区；照抄前先校验，非法则退回出厂合法值。
+                if (isTrailer && !MifareSafety.validTrailer(data)) {
+                    val t = MifareSafety.factoryTrailer()
+                    // 尽量保留源卡的 KeyA / KeyB，只替换非法的访问位区间。
+                    data.copyInto(t, 0, 0, 6)
+                    data.copyInto(t, 10, 10, 16)
+                    data = t
+                    onLog("扇区 $sector 尾块访问位非法，已改用 FF078069 防止锁死")
+                }
                 val written = if (sector == 0 && b.index == 0) {
                     // 写块 0 会走 Gen1a 解锁流程（内部 close/connect），认证状态失效。
                     authValid = false

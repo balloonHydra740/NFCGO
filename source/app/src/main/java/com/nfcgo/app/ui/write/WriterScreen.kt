@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -66,6 +67,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nfcgo.app.attack.AttackReport
+import com.nfcgo.app.nfc.AttackKind
+import com.nfcgo.app.nfc.AttackRequest
 import com.nfcgo.app.nfc.NfcHub
 import com.nfcgo.app.nfc.WritePhase
 import com.nfcgo.app.nfc.apps.AppEntry
@@ -180,7 +184,10 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val state = remember(kind) { WriterState() }
 
-    LaunchedEffect(kind) { NfcHub.clearNdefReport() }
+    LaunchedEffect(kind) {
+        NfcHub.clearNdefReport()
+        NfcHub.clearLastOpReport()
+    }
 
     var aarOn by remember(kind) { mutableStateOf(false) }
     var aarPkg by remember(kind) { mutableStateOf("com.nfcgo.app") }
@@ -189,6 +196,7 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
     var buildInfo by remember(kind) { mutableStateOf<String?>(null) }
     var buildError by remember(kind) { mutableStateOf<String?>(null) }
     var showAppPicker by remember(kind) { mutableStateOf(false) }
+    var continuousWrite by remember(kind) { mutableStateOf(false) }
 
     val apps by produceState(initialValue = emptyList<AppEntry>(), context) {
         value = withContext(Dispatchers.IO) { InstalledApps.launchable(context) }
@@ -202,6 +210,22 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
             if (state.mediaLinkForceApp) state.currentMediaLink()?.service?.pkg else null
         WriteKind.App -> null // 主记录就是 AAR
         else -> aarPkg.takeIf { aarOn }
+    }
+
+    // 连续写入：写入成功后稍等片刻（留时间移开旧卡），自动再次进入等待贴卡，同一内容可连写多张。
+    LaunchedEffect(NfcHub.ndefReport, continuousWrite) {
+        val r = NfcHub.ndefReport
+        if (continuousWrite && r != null && r.ok) {
+            // 留一点时间看成功结果 + 移开旧卡，再自动进入下一次等待。
+            kotlinx.coroutines.delay(1000)
+            if (!continuousWrite) return@LaunchedEffect
+            NdefStudio.build(state.toDraft(kind), aarPackage).onSuccess { built ->
+                if (built.size <= target) {
+                    buildInfo = "已编码 ${built.size} 字节，贴下一张标签继续写入"
+                    NfcHub.beginNdefWrite(built.message, built.summary)
+                }
+            }
+        }
     }
 
     Scaffold(
@@ -226,8 +250,10 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
+            val formatRunning = NfcHub.attackRunning && NfcHub.runningKind == AttackKind.Format
             AnimatedVisibility(
-                visible = NfcHub.writePhase == WritePhase.Waiting,
+                visible = NfcHub.writePhase == WritePhase.Waiting ||
+                    NfcHub.attackRequest != null || formatRunning,
                 enter = fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 6 },
                 exit = fadeOut(tween(140)),
             ) {
@@ -244,12 +270,19 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            "请贴近目标标签…",
+                            when {
+                                NfcHub.attackRequest != null -> "请贴近要格式化的卡…"
+                                formatRunning -> "正在格式化…"
+                                else -> "请贴近目标标签…"
+                            },
                             Modifier.weight(1f),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
-                        TextButton(onClick = { NfcHub.cancelWrite() }) { Text("取消") }
+                        TextButton(onClick = {
+                            NfcHub.cancelWrite()
+                            NfcHub.cancelAttack()
+                        }) { Text("取消") }
                     }
                 }
             }
@@ -415,6 +448,35 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("写入卡片") }
 
+                    Spacer(Modifier.height(10.dp))
+                    // 连续写入：写完自动回到「等待贴卡」，同一内容连续写多张不用每次点按钮。
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("连续写入", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "写入成功后自动再次等待贴卡，同一内容可连续写多张标签",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = continuousWrite,
+                            onCheckedChange = { continuousWrite = it },
+                        )
+                    }
+
+                    // 格式化结果（走 attackReport）
+                    if (NfcHub.attackReport != null && NfcHub.lastReportKind == AttackKind.Format &&
+                        NfcHub.attackRequest == null && !NfcHub.attackRunning
+                    ) {
+                        Spacer(Modifier.height(10.dp))
+                        NfcHub.attackReport?.let { report -> FormatReportCard(report) }
+                    }
+
                     Spacer(Modifier.height(16.dp))
                     AnimatedVisibility(
                         visible = NfcHub.ndefReport != null,
@@ -452,6 +514,44 @@ fun WriterScreen(kind: WriteKind, onBack: () -> Unit) {
                                         Text(it, style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    // 写入失败才提示是否格式化（平时不占位）
+                    if (NfcHub.ndefReport?.ok == false && NfcHub.attackReport == null) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                Text(
+                                    "写入未成功，是否把目标卡格式化到初始状态后重试？",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "格式化会清空目标卡数据、复位密钥与访问位；门禁卡改过密钥也能处理，完成后可重新写入。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            if (NfcHub.attackRequest == null && !NfcHub.attackRunning) {
+                                                NfcHub.beginAttack(AttackRequest(kind = AttackKind.Format))
+                                            }
+                                        },
+                                    ) { Text("格式化卡片") }
+                                    OutlinedButton(
+                                        onClick = { NfcHub.clearNdefReport() },
+                                    ) { Text("暂不") }
                                 }
                             }
                         }
@@ -1346,4 +1446,39 @@ private fun AppPickerDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
     )
+}
+
+@Composable
+private fun FormatReportCard(report: AttackReport) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (report.ok) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (report.ok) Icons.Default.CheckCircle else Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = if (report.ok) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(report.title, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { NfcHub.cancelAttack() }) { Text("收起") }
+            }
+            Spacer(Modifier.height(8.dp))
+            report.lines.take(10).forEach {
+                Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(report.conclusion, style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (report.ok) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.error)
+        }
+    }
 }

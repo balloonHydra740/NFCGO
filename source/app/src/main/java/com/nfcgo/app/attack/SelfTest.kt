@@ -43,15 +43,40 @@ object SelfTest {
             val expect = (0x14 xor 0x57 xor 0x9F xor 0x69).toByte()
             lines += if (fixed[4] == expect) "BCC 计算：通过（%02X）".format(expect)
             else "BCC 计算：失败（%02X != %02X）".format(fixed[4], expect)
+
+            // 写块 0 前必须按 UID 重算 BCC：源卡带了过期的 BCC 时，校准后才能过防冲突。
+            val stale = b0.copyOf(); stale[4] = 0x00
+            val recalibrated = com.nfcgo.app.nfc.MifareSafety.fixBlock0Bcc(stale, 4)
+            lines += if (recalibrated[4] == expect && recalibrated.copyOfRange(0, 4).contentEquals(b0.copyOfRange(0, 4)))
+                "块 0 BCC 校准：通过（过期 BCC 已按 UID 修正）"
+            else "块 0 BCC 校准：失败"
         }
 
-        lines += "== 访问位解码 =="
+        lines += "== 访问位解码与写砖防护 =="
         run {
             val t = M1DumpEngine.accessBits("FF078069")
             // FF 07 80：C1=0000 C2=0000 C3=1000（只有尾块 0 号权限位为 1）
             lines += if (t != null && t.first == 0 && t.second == 0 && t.third == 8)
                 "访问位 FF078069：通过（C1=0000 C2=0000 C3=1000）"
             else "访问位 FF078069：失败（$t）"
+
+            // 合法组合必须通过，非法（全 00 / 全 FF / 取反关系错）必须拒绝——
+            // 这条断言守住“写尾块前校验”，防止把访问位写坏导致扇区锁死。
+            // validTrailerHex 要求完整 16 字节尾块（KeyA6 + 访问位4 + KeyB6），这里补齐两侧密钥。
+            val key = "FFFFFFFFFFFF"
+            fun trailer(access: String) = key + access + key
+            val legal = listOf("FF078069", "7F078869", "08778F69", "FF00F069").map(::trailer)
+            val illegal = listOf("00000000", "FFFFFFFF", "12345678", "FF070069").map(::trailer)
+            val legalOk = legal.all { com.nfcgo.app.nfc.MifareSafety.validTrailerHex(it) }
+            val illegalRejected = illegal.all { !com.nfcgo.app.nfc.MifareSafety.validTrailerHex(it) }
+            lines += if (legalOk && illegalRejected)
+                "访问位合法性校验：通过（合法 ${legal.size} 全收 / 非法 ${illegal.size} 全拒）"
+            else "访问位合法性校验：失败（legal=$legalOk illegal=$illegalRejected）"
+
+            // 出厂尾块本身必须合法，否则格式化会写入坏访问位。
+            lines += if (com.nfcgo.app.nfc.MifareSafety.validTrailer(com.nfcgo.app.nfc.MifareSafety.factoryTrailer()))
+                "出厂尾块合法：通过"
+            else "出厂尾块合法：失败"
         }
 
         lines += "== 伪造字段定位 =="

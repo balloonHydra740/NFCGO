@@ -21,23 +21,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +58,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nfcgo.app.attack.AttackReport
+import com.nfcgo.app.attack.MagicCard
 import com.nfcgo.app.data.BlockData
 import com.nfcgo.app.data.CardRepository
 import com.nfcgo.app.data.MifareClassicDump
@@ -57,10 +67,14 @@ import com.nfcgo.app.data.NfcCard
 import com.nfcgo.app.data.PageData
 import com.nfcgo.app.data.UltralightDump
 import com.nfcgo.app.hce.HcePrefs
+import com.nfcgo.app.nfc.AttackKind
+import com.nfcgo.app.nfc.AttackRequest
+import com.nfcgo.app.nfc.NfcHub
 import com.nfcgo.app.nfc.spacedHex
 import com.nfcgo.app.ui.common.ConfirmDeleteDialog
 import com.nfcgo.app.ui.common.RenameDialog
 import com.nfcgo.app.ui.common.SectionHeader
+import com.nfcgo.app.ui.components.NfcWaves
 import com.nfcgo.app.ui.components.pressFeedback
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -99,8 +113,11 @@ fun DetailScreen(
 
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showFormatConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
     var emulating by remember { mutableStateOf(HcePrefs.enabledCardId(context) == card.id) }
+    // 进入详情页清掉上一次操作的报告卡片，避免别的页面残留结果显示在这里。
+    LaunchedEffect(cardId) { NfcHub.clearLastOpReport() }
 
     Scaffold(
         topBar = {
@@ -142,7 +159,20 @@ fun DetailScreen(
                 onWrite = onWrite,
                 onTools = onTools,
                 onM1 = onM1,
+                onFullClone = {
+                    NfcHub.beginAttack(
+                        AttackRequest(
+                            kind = AttackKind.MagicWrite,
+                            cloneCardId = card.id,
+                            writeMode = MagicCard.Mode.Full,
+                            copyTrailer = true,
+                        ),
+                    )
+                },
+                onFormat = { showFormatConfirm = true },
             )
+
+            QuickOpStatus()
 
             if (card.ndefRecords.isNotEmpty()) {
                 Spacer(Modifier.height(20.dp))
@@ -209,6 +239,29 @@ fun DetailScreen(
             },
         )
     }
+    if (showFormatConfirm) {
+        AlertDialog(
+            onDismissRequest = { showFormatConfirm = false },
+            icon = { Icon(Icons.Default.RestartAlt, contentDescription = null) },
+            title = { Text("格式化目标卡？") },
+            text = {
+                Text(
+                    "贴卡后会把目标卡数据块清零、尾块恢复出厂密钥（FFFFFFFFFFFF / 访问位 FF078069），" +
+                        "UID 保持不变。可用于救回写坏访问位的卡，或把门禁卡清成可重新写入的空白卡。" +
+                        "此操作会清除目标卡上的全部数据，不可恢复。",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showFormatConfirm = false
+                    NfcHub.beginAttack(AttackRequest(kind = AttackKind.Format))
+                }) { Text("开始格式化") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFormatConfirm = false }) { Text("取消") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -219,6 +272,8 @@ private fun HeaderCard(
     onWrite: () -> Unit,
     onTools: () -> Unit,
     onM1: () -> Unit,
+    onFullClone: () -> Unit,
+    onFormat: () -> Unit,
 ) {
     // 用 LocalConfiguration 观察 locale：切换系统语言时日期格式会跟着变，
     // 直接 Locale.getDefault() 不可观察，切换语言不会重组。
@@ -299,8 +354,34 @@ private fun HeaderCard(
             }
 
             Spacer(Modifier.height(18.dp))
-            Button(onClick = onWrite, modifier = Modifier.fillMaxWidth()) {
-                Text("复制到另一张卡")
+            // 完整复制放首位：UID + 全数据 + 密钥一次贴卡写入，带 BCC/访问位加固。
+            // 只有 M1 转储能走这条路；无转储的卡禁用，避免点了报“源卡没有 M1 转储”。
+            Button(
+                onClick = onFullClone,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = card.mifareClassic != null && !NfcHub.attackRunning && NfcHub.attackRequest == null,
+            ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (card.mifareClassic != null) "完整复制到新卡（UID + 数据 + 密钥）"
+                    else "完整复制（需先做 M1 全卡转储）",
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onFormat,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = (card.mifareClassic != null || card.ultralight != null || card.ndefRecords.isNotEmpty()) &&
+                    !NfcHub.attackRunning && NfcHub.attackRequest == null,
+            ) {
+                Icon(Icons.Default.RestartAlt, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("格式化目标卡（初始状态 / 救砖）")
+            }
+            Spacer(Modifier.height(8.dp))
+            FilledTonalButton(onClick = onWrite, modifier = Modifier.fillMaxWidth()) {
+                Text("仅数据复制（不含 UID，通用写卡）")
             }
             Spacer(Modifier.height(8.dp))
             FilledTonalButton(onClick = onToggleEmulate, modifier = Modifier.fillMaxWidth()) {
@@ -504,6 +585,95 @@ private fun UltralightSection(dump: UltralightDump) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** 贴卡等待 / 进度 / 结果，供详情页的一次性操作（完整复制、格式化）复用。 */
+@Composable
+private fun QuickOpStatus() {
+    val request = NfcHub.attackRequest
+    if (request == null && !NfcHub.attackRunning && NfcHub.attackReport == null) return
+
+    Spacer(Modifier.height(12.dp))
+    if (request != null) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                NfcWaves(Modifier.size(28.dp), active = true, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    when (request.kind) {
+                        AttackKind.Format -> "请贴近要格式化的卡…"
+                        AttackKind.MagicWrite -> "请贴近目标卡（完整复制）…"
+                        else -> "请贴近卡片…"
+                    },
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                TextButton(onClick = { NfcHub.cancelAttack() }) { Text("取消") }
+            }
+        }
+    }
+    if (NfcHub.attackRunning) {
+        Spacer(Modifier.height(10.dp))
+        NfcHub.attackProgress?.let { (d, t) ->
+            LinearProgressIndicator(
+                progress = { if (t > 0) d.toFloat() / t else 0f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text("进度 $d / $t", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    val report = NfcHub.attackReport
+    if (report != null && request == null && !NfcHub.attackRunning) {
+        Spacer(Modifier.height(10.dp))
+        QuickReportCard(report)
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = { NfcHub.cancelAttack() }, modifier = Modifier.fillMaxWidth()) {
+            Text("收起结果")
+        }
+    }
+}
+
+@Composable
+private fun QuickReportCard(report: AttackReport) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = if (report.ok) MaterialTheme.colorScheme.primaryContainer
+        else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (report.ok) Icons.Default.CheckCircle else Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = if (report.ok) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(report.title, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            report.lines.take(12).forEach {
+                Text(it, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                report.conclusion,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (report.ok) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.error,
+            )
         }
     }
 }

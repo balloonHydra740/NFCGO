@@ -422,6 +422,7 @@ private fun kindLabel(kind: AttackKind?): String = when (kind) {
     AttackKind.FullDump -> "全卡转储"
     AttackKind.MagicWrite -> "写入魔法卡"
     AttackKind.Verify -> "回读校验"
+    AttackKind.Format -> "格式化卡"
     null -> ""
 }
 

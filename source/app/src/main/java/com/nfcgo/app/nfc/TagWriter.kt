@@ -126,10 +126,17 @@ object TagWriter {
 
                     if (isTrailer) {
                         if (writeTrailer && b.hex.length == 32) {
-                            val r = runCatching { mf.writeBlock(globalIndex, b.hex.hexToBytes()) }
-                            if (r.isSuccess) { ok++; written++ } else {
-                                failed++
-                                lines.add("扇区 ${sector.index} 尾块：写入被拒绝")
+                            // 尾块访问位非法会让扇区永久锁死（写砖）。写前必须校验取反关系，
+                            // 宁可跳过这一块，也不能把坏访问位写进目标卡。
+                            if (!MifareSafety.validTrailerHex(b.hex)) {
+                                skipped++
+                                lines.add("扇区 ${sector.index} 尾块访问位非法（${b.hex}），已跳过以防锁死")
+                            } else {
+                                val r = runCatching { mf.writeBlock(globalIndex, b.hex.hexToBytes()) }
+                                if (r.isSuccess) { ok++; written++ } else {
+                                    failed++
+                                    lines.add("扇区 ${sector.index} 尾块：写入被拒绝")
+                                }
                             }
                         } else {
                             skipped++

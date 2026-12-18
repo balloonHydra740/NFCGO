@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.nfcgo.app.data.AppPrefs
 import com.nfcgo.app.data.CardRepository
 import com.nfcgo.app.attack.M1KeyRing
 import com.nfcgo.app.nfc.NfcHub
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         CardRepository.init(applicationContext)
         M1KeyRing.init(applicationContext)
+        AppPrefs.init(applicationContext)
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         setContent {
             NFCGOApp()

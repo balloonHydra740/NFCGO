@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nfcgo.app.attack.AttackReport
+import com.nfcgo.app.data.AppPrefs
 import com.nfcgo.app.data.CardRepository
 import com.nfcgo.app.nfc.AttackKind
 import com.nfcgo.app.nfc.AttackRequest
@@ -57,6 +60,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContactMail
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
@@ -65,14 +69,17 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Photo
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import com.nfcgo.app.ui.components.NfcWaves
 import com.nfcgo.app.ui.components.animatedProgress
 import com.nfcgo.app.ui.components.pressFeedback
 import com.nfcgo.app.ui.components.AttackGlyph
-import androidx.compose.material3.TextButton
 
 /**
  * 写入工坊首页：只做两件事——复制已有卡、选择要写入的内容类型。
@@ -83,6 +90,7 @@ import androidx.compose.material3.TextButton
 @Composable
 fun ComposeScreen(
     onPick: (WriteKind, androidx.compose.ui.geometry.Offset) -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
 ) {
     Scaffold(
         topBar = {
@@ -94,7 +102,7 @@ fun ComposeScreen(
             Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 20.dp),
         ) {
             AnimatedVisibility(
@@ -141,7 +149,8 @@ fun ComposeScreen(
                 )
             }
 
-            // ---------------------------------------------------------- 克隆
+            // ---------------------------------------------------------- 克隆（可在设置里关闭）
+            if (AppPrefs.showCloneSuggestion) {
             Spacer(Modifier.height(16.dp))
             SectionHeader("复制 / 克隆已有卡片", "MIFARE Classic")
             val m1Cards = CardRepository.cards.filter { it.mifareClassic != null }
@@ -196,9 +205,12 @@ fun ComposeScreen(
                 }
             }
 
+            }
+
             // ---------------------------------------------------------- 类型
             Spacer(Modifier.height(16.dp))
             SectionHeader("写入", "点卡片进入专用编辑器")
+
             WriteKind.entries.chunked(2).forEachIndexed { rowIndex, row ->
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -220,6 +232,7 @@ fun ComposeScreen(
             Spacer(Modifier.height(40.dp))
         }
     }
+
 }
 
 /** 类型 → Material 图标；相近语义共用一个图标，风格与尺寸天然统一。 */
@@ -321,3 +334,4 @@ private fun TypeCard(
         }
     }
 }
+

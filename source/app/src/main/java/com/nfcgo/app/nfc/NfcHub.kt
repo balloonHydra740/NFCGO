@@ -21,6 +21,7 @@ import com.nfcgo.app.attack.MagicClone
 import com.nfcgo.app.attack.MifareAttack
 import com.nfcgo.app.data.NfcCard
 import com.nfcgo.app.nfc.ndef.NdefWriter
+import com.nfcgo.app.nfc.CardFormatter
 
 /** 写卡流程状态机。 */
 enum class WritePhase { Idle, Waiting, Writing, Done, Failed }
@@ -28,7 +29,7 @@ enum class WritePhase { Idle, Waiting, Writing, Done, Failed }
 data class WriteProgress(val done: Int, val total: Int, val label: String)
 
 /** 安全测试模块的攻击请求类型。 */
-enum class AttackKind { Darkside, Nested, KeyScan, Clone, Raw, Offline, Probe, FullDump, MagicWrite, Verify }
+enum class AttackKind { Darkside, Nested, KeyScan, Clone, Raw, Offline, Probe, FullDump, MagicWrite, Verify, Format }
 
 data class AttackRequest(
     val kind: AttackKind,
@@ -71,7 +72,13 @@ object NfcHub {
         private set
     var attackRunning by mutableStateOf(false)
         private set
+    /** 正在执行中的攻击类型（running 时非空），供页面显示对应的等待 / 进度文案。 */
+    var runningKind by mutableStateOf<AttackKind?>(null)
+        private set
     var attackReport by mutableStateOf<AttackReport?>(null)
+        private set
+    /** 最近一次 attackReport 对应的请求类型：页面可据此只展示自己触发的操作结果。 */
+    var lastReportKind by mutableStateOf<AttackKind?>(null)
         private set
     var attackLog by mutableStateOf<List<String>>(emptyList())
         private set
@@ -245,6 +252,7 @@ object NfcHub {
         val req = attackRequest ?: return
         attackRequest = null
         attackRunning = true
+        runningKind = req.kind
         attackReport = null
         attackLog = emptyList()
         attackProgress = null
@@ -382,10 +390,30 @@ object NfcHub {
                             else "存在不一致块，可能被访问位限制或写入失败",
                         )
                     }
+                    AttackKind.Format -> {
+                        val r = CardFormatter.format(tag) { d, t, _ -> attackProgress = d to t }
+                        AttackReport(
+                            title = "格式化 · ${r.kind.label}",
+                            ok = r.fatal == null && r.ok > 0,
+                            lines = buildList {
+                                if (r.backdoor) add("Gen1a 后门已解锁，绕过认证写坏访问位的扇区")
+                                addAll(r.lines)
+                            },
+                            conclusion = when {
+                                r.fatal != null -> "格式化失败：${r.fatal}"
+                                r.kind == CardFormatter.Kind.Unsupported -> r.fatal ?: "卡类型不支持"
+                                r.failed > 0 -> "完成 ${r.ok} 块，${r.failed} 块失败；失败的扇区可能仍写坏，请重贴重试"
+                                r.ok > 0 -> "已恢复到初始状态，密钥 FFFFFFFFFFFF / 访问位 FF078069，可重新写入"
+                                else -> "没有可写入的块"
+                            },
+                        )
+                    }
                 }
                 succeeded = report.ok
+                lastReportKind = req.kind
                 attackReport = report
             } catch (e: Exception) {
+                lastReportKind = req.kind
                 attackReport = AttackReport(
                     "执行出错",
                     false,
@@ -394,6 +422,7 @@ object NfcHub {
                 )
             } finally {
                 attackRunning = false
+                runningKind = null
                 attackProgress = null
                 // 按实际结果震动：原来恒为 ok=true，失败/异常也响成功音，误导用户。
                 vibrate(context, ok = succeeded)
@@ -405,6 +434,7 @@ object NfcHub {
         attackRequest = request
         if (!keepLastReport) {
             attackReport = null
+            lastReportKind = null
             attackLog = emptyList()
         }
         attackRunning = false
@@ -414,9 +444,19 @@ object NfcHub {
         KeyCracker.cancel()
         attackRequest = null
         attackReport = null
+        lastReportKind = null
         attackRunning = false
+        runningKind = null
         attackLog = emptyList()
         attackProgress = null
+    }
+
+    /** 只清掉上一次的结果卡片（详情页进入时调用），不动进行中的请求。 */
+    fun clearLastOpReport() {
+        if (attackRequest == null && !attackRunning) {
+            attackReport = null
+            lastReportKind = null
+        }
     }
 
     fun clearLastCard() {

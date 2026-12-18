@@ -1,6 +1,7 @@
 package com.nfcgo.app.attack
 
 import com.nfcgo.app.nfc.Crypto1
+import com.nfcgo.app.nfc.MifareSafety
 import com.nfcgo.app.nfc.hexToBytes
 import com.nfcgo.app.nfc.toHex
 import com.nfcgo.app.nfc.spacedHex
@@ -112,18 +113,10 @@ object MagicCard {
 
     fun sectorFirstBlock(sector: Int): Int = if (sector < 32) sector * 4 else 128 + (sector - 32) * 16
 
-    fun bcc(uid4: ByteArray): Byte {
-        var x = 0
-        for (i in 0 until 4) x = x xor (uid4[i].toInt() and 0xFF)
-        return x.toByte()
-    }
+    fun bcc(uid4: ByteArray): Byte = MifareSafety.bcc(uid4)
 
     /** 由 UID 重新生成块 0 的 BCC（保持 SAK / ATQA / 厂商字节不变）。 */
-    fun fixBlock0Bcc(block0: ByteArray): ByteArray {
-        val out = block0.copyOf(16)
-        if (out.size == 16) out[4] = bcc(out.copyOfRange(0, 4))
-        return out
-    }
+    fun fixBlock0Bcc(block0: ByteArray): ByteArray = MifareSafety.fixBlock0Bcc(block0, 4)
 
     // ------------------------------------------------------------ 类型探测
 
@@ -208,8 +201,23 @@ object MagicCard {
                 if (mode == Mode.UidOnly && !isBlock0) continue
                 if (mode == Mode.DataOnly && isBlock0) continue
                 if (isTrailer && !copyTrailer) { skipped++; continue }
-                val data = blockBytes(s, i)
+                var data = blockBytes(s, i)
                 if (data == null) { skipped++; continue }
+                // 块 0：按【源卡】UID 的实际字节数判断是否校准 BCC。
+                // 只有 4 字节 UID 布局的第 4 字节才是 BCC；7 字节 UID 的第 4 字节是 UID 本身，
+                // 若按 4 字节去算会篡改 UID，直接把卡写砖。长度必须取源卡转储，不是目标卡。
+                val sourceUidBytes = (card.uidHex.length / 2).coerceAtMost(7)
+                if (isBlock0 && sourceUidBytes == 4) {
+                    data = MifareSafety.fixBlock0Bcc(data, 4)
+                }
+                // 尾块：源卡转储里的访问位可能是非法组合（半砖卡、手工乱填），照抄会把
+                // 目标卡也锁死。非法时退回出厂合法访问位 FF078069，只保留密钥字节。
+                if (isTrailer && !MifareSafety.validTrailer(data)) {
+                    val safe = data.copyOf()
+                    safe[6] = 0xFF.toByte(); safe[7] = 0x07; safe[8] = 0x80.toByte(); safe[9] = 0x69
+                    lines += "扇区 ${s.index} 尾块访问位非法，已改用 FF078069 防止锁死"
+                    data = safe
+                }
                 plan += Triple(s.index, i, data)
             }
             val kA = s.keyAHex
@@ -225,10 +233,9 @@ object MagicCard {
                 val items = plan.filter { it.first == s.index }.sortedBy { it.second }
                 if (items.isEmpty()) continue
                 if (items.any { it.second == 0 && it.first == 0 }) {
+                    // BCC 已在 plan 阶段按源卡 UID 长度校准过，这里直接用，不再按目标卡长度误改。
                     val data = items.first { it.second == 0 && it.first == 0 }.third
-                    // BCC 只对 4 字节 UID 的块 0 布局成立；7 字节 UID 卡原样写入
-                    val fixed = if (mode == Mode.Full && tag.id.size == 4) fixBlock0Bcc(data) else data
-                    val okWrite = if (unlocked) raw.writeBlock(0, fixed) else writeWithAuth(raw, 0, fixed, states[0])
+                    val okWrite = if (unlocked) raw.writeBlock(0, data) else writeWithAuth(raw, 0, data, states[0])
                     if (okWrite) {
                         ok++; uidWritten = true
                         log("块 0（UID + BCC）写入成功")

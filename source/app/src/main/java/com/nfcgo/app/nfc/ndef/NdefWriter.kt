@@ -6,6 +6,7 @@ import android.nfc.tech.MifareClassic
 import android.nfc.tech.MifareUltralight
 import android.nfc.tech.Ndef
 import android.nfc.tech.NdefFormatable
+import com.nfcgo.app.nfc.CardFormatter
 import com.nfcgo.app.nfc.hexToBytes
 import com.nfcgo.app.nfc.toHex
 
@@ -16,6 +17,11 @@ import com.nfcgo.app.nfc.toHex
  *  1. 已格式化的 NDEF 标签（Ndef）——直接写，写前检查容量与只读位；
  *  2. 空白标签（NdefFormatable）——先格式化再写（M1 用出厂密钥、Ultralight 自动建 TLV）；
  *  3. 都不支持时给出可执行的提示（例如 M1 需要先用攻击工作台写入数据区）。
+ *
+ * 【M1 门禁卡恢复】写入失败且目标是 MIFARE Classic 时，先用 [CardFormatter] 以完整密钥库
+ * 认证、把数据块清零并尾块恢复出厂（FF078069 / FFFFFFFFFFFF），再重试一次。
+ * 门禁卡改过密钥 / 访问位后，Android 的 NdefFormatable.format() 用默认密钥必失败（报错 message 为 null），
+ * 恢复出厂态后卡片重新变成可格式化的空白 M1，就能继续写 NDEF。
  *
  * 写完会重新选卡回读，逐条比对记录负载，避免“写成功但读卡器读不到”的假成功。
  */
@@ -31,6 +37,28 @@ object NdefWriter {
     )
 
     fun write(tag: Tag, message: NdefMessage): Report {
+        val size = message.toByteArray().size
+        val first = attempt(tag, message)
+        // 非 M1 或已成功：直接返回。M1 失败才走恢复流程。
+        if (first.ok || MifareClassic.get(tag) == null) return first
+
+        val reset = CardFormatter.format(tag) { _, _, _ -> }
+        val prefix = mutableListOf<String>(
+            "M1 卡用默认密钥写入失败，已用完整密钥库恢复出厂：成功 ${reset.ok} 块 / 失败 ${reset.failed} 块",
+        )
+        if (reset.fatal != null) prefix += "恢复中断：${reset.fatal}"
+        if (reset.backdoor) prefix += "Gen1a 后门已解锁，绕过写坏的访问位"
+        if (reset.ok == 0) {
+            return Report(false, size, 0, false, false,
+                prefix + "恢复出厂未写入任何块，无法继续；请确认卡型或补导入密钥")
+        }
+        prefix += "—— 恢复后重新写入 ——"
+        val retry = attempt(tag, message)
+        return retry.copy(lines = prefix + retry.lines)
+    }
+
+    /** 单次写入尝试（不含 M1 恢复）。 */
+    private fun attempt(tag: Tag, message: NdefMessage): Report {
         val bytes = message.toByteArray()
         val size = bytes.size
         val lines = mutableListOf<String>()

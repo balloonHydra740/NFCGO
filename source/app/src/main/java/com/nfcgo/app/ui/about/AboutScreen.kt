@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,7 +25,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,15 +54,6 @@ import com.nfcgo.app.ui.components.pressFeedback
 /** 关于页：作者、源码、许可证、第三方组件与使用条款。 */
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val packageName = context.packageName
-    val version = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull() ?: "1.0"
-    }
-    var showTerms by remember { mutableStateOf(false) }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -82,97 +73,117 @@ fun AboutScreen(onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(8.dp))
-            AnimatedSection(0) {
-                ElevatedCard(Modifier.fillMaxWidth().pressFeedback(), shape = RoundedCornerShape(20.dp)) {
-                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
-                            Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    "N",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
+            AboutContent()
+        }
+    }
+}
+
+/** 关于内容主体，可嵌入其它页面（如设置页）。 */
+@Composable
+fun ColumnScope.AboutContent() {
+    val context = LocalContext.current
+    val packageName = context.packageName
+    val version = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull() ?: "1.0"
+    }
+    var showTerms by remember { mutableStateOf(false) }
+
+    Spacer(Modifier.height(8.dp))
+    AnimatedSection(0) {
+        ElevatedCard(Modifier.fillMaxWidth().pressFeedback(), shape = RoundedCornerShape(20.dp)) {
+            // 必须 fillMaxWidth：否则 Column 宽度收缩到最宽子项，居中只相对内容宽度，
+            // 在卡片里整体偏左；撑满后图标、标题、版本、包名才真正居中。
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
+                    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                         Text(
-                            LegalText.APP_NAME,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            "版本 $version",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            packageName.replace(".", ".\u200B"),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            "N",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
                         )
                     }
                 }
-            }
-
-            Spacer(Modifier.height(14.dp))
-            AnimatedSection(1) {
-                InfoCard(title = "作者") {
-                    InfoRow("中文名", LegalText.AUTHOR_CN)
-                    InfoRow("英文名", LegalText.AUTHOR_EN)
-                    InfoRow("GitHub", LegalText.AUTHOR_EN)
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            AnimatedSection(2) {
-                LinkCard(
-                    title = "项目主页",
-                    value = LegalText.GITHUB_URL,
-                    onClick = { openUrl(context, LegalText.GITHUB_URL) },
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    LegalText.APP_NAME,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "版本 $version",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    packageName.replace(".", ".\u200B"),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-
-            Spacer(Modifier.height(12.dp))
-            AnimatedSection(3) {
-                LinkCard(
-                    title = "开源许可证",
-                    value = "${LegalText.LICENSE_NAME} · 点击查看全文",
-                    onClick = { openUrl(context, LegalText.LICENSE_URL) },
-                )
-            }
-
-            Spacer(Modifier.height(12.dp))
-            AnimatedSection(4) {
-                InfoCard(title = "第三方组件") {
-                    InfoRow("ZXing Core", "Apache-2.0（二维码解码）")
-                    InfoRow("AndroidX / Compose", "Apache-2.0（界面与基础库）")
-                    InfoRow("Kotlin / Coroutines", "Apache-2.0（语言与协程）")
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-            AnimatedSection(5) {
-                LinkCard(
-                    title = "使用条款",
-                    value = "首次启动已同意，可再次查看",
-                    onClick = { showTerms = true },
-                )
-            }
-
-            Spacer(Modifier.height(20.dp))
-            Text(
-                "Made with ❤ by ${LegalText.AUTHOR_CN}（${LegalText.AUTHOR_EN}）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
-            )
-            Spacer(Modifier.height(36.dp))
         }
     }
+
+    Spacer(Modifier.height(14.dp))
+    AnimatedSection(1) {
+        InfoCard(title = "作者") {
+            InfoRow("中文名", LegalText.AUTHOR_CN)
+            InfoRow("英文名", LegalText.AUTHOR_EN)
+            InfoRow("GitHub", LegalText.AUTHOR_EN)
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+    AnimatedSection(2) {
+        LinkCard(
+            title = "项目主页",
+            value = LegalText.GITHUB_URL,
+            onClick = { openUrl(context, LegalText.GITHUB_URL) },
+        )
+    }
+
+    Spacer(Modifier.height(12.dp))
+    AnimatedSection(3) {
+        LinkCard(
+            title = "开源许可证",
+            value = "${LegalText.LICENSE_NAME} · 点击查看全文",
+            onClick = { openUrl(context, LegalText.LICENSE_URL) },
+        )
+    }
+
+    Spacer(Modifier.height(12.dp))
+    AnimatedSection(4) {
+        InfoCard(title = "第三方组件") {
+            InfoRow("ZXing Core", "Apache-2.0（二维码解码）")
+            InfoRow("AndroidX / Compose", "Apache-2.0（界面与基础库）")
+            InfoRow("Kotlin / Coroutines", "Apache-2.0（语言与协程）")
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+    AnimatedSection(5) {
+        LinkCard(
+            title = "使用条款",
+            value = "首次启动已同意，可再次查看",
+            onClick = { showTerms = true },
+        )
+    }
+
+    Spacer(Modifier.height(20.dp))
+    Text(
+        "Made with ❤ by ${LegalText.AUTHOR_CN}（${LegalText.AUTHOR_EN}）",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.align(Alignment.CenterHorizontally),
+    )
+    Spacer(Modifier.height(36.dp))
 
     if (showTerms) {
         AlertDialog(

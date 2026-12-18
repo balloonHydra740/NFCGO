@@ -24,8 +24,8 @@ android {
         applicationId = "balloonHydra740.nfcgo.android.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "1.2"
+        versionCode = 15
+        versionName = "1.3"
         // 只保留中/英资源：AndroidX / Compose 默认带 80+ 种语言的字符串，
         // 全部打进 resources.arsc。应用本身只有中英双语，限制后 arsc 明显变小。
         resourceConfigurations += listOf("zh", "zh-rCN", "en", "en-rUS")

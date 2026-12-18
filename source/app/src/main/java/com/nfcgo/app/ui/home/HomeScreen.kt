@@ -35,10 +35,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +67,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nfcgo.app.data.CardRepository
 import com.nfcgo.app.data.NfcCard
+import com.nfcgo.app.nfc.AttackKind
+import com.nfcgo.app.nfc.AttackRequest
 import com.nfcgo.app.nfc.NfcHub
+import com.nfcgo.app.ui.components.NfcWaves
 import com.nfcgo.app.ui.components.ReaderHalo
 import kotlinx.coroutines.delay
 
@@ -74,7 +80,7 @@ enum class NfcAvailability { Unsupported, Disabled, Ready }
 fun HomeScreen(
     onOpenCard: (String) -> Unit,
     onOpenWallet: () -> Unit,
-    onOpenAbout: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val adapter = remember { NfcAdapter.getDefaultAdapter(context) }
@@ -106,8 +112,8 @@ fun HomeScreen(
             TopAppBar(
                 title = { Text("NFCGO", fontWeight = FontWeight.SemiBold) },
                 actions = {
-                    IconButton(onClick = onOpenAbout) {
-                        Icon(Icons.Default.Info, contentDescription = "关于")
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Default.Settings, contentDescription = "设置")
                     }
                 },
             )
@@ -175,6 +181,8 @@ fun HomeScreen(
                     ResultCard(card = card, onOpenCard = onOpenCard)
                 }
             }
+
+            FormatEntrySection()
 
             RecentCardsSection(onOpenCard = onOpenCard, onOpenWallet = onOpenWallet)
             Spacer(Modifier.height(24.dp))
@@ -373,6 +381,159 @@ private fun RecentCardsSection(onOpenCard: (String) -> Unit, onOpenWallet: () ->
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 读取页的「格式化卡片」入口：等待贴卡 → 结果就地展示，不用跳别的页面。 */
+@Composable
+private fun FormatEntrySection() {
+    val request = NfcHub.attackRequest
+    if (request?.kind == AttackKind.Format) {
+        Spacer(Modifier.height(18.dp))
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                NfcWaves(
+                    Modifier.size(28.dp),
+                    active = true,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    "请贴近要格式化的卡…",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                TextButton(onClick = { NfcHub.cancelAttack() }) { Text("取消") }
+            }
+        }
+        return
+    }
+
+    // 贴卡后 attackRequest 被消费转成 runningKind，等待条要接力成进度条，否则界面瞬间没反馈。
+    if (NfcHub.attackRunning && NfcHub.runningKind == AttackKind.Format) {
+        Spacer(Modifier.height(18.dp))
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NfcWaves(
+                        Modifier.size(28.dp),
+                        active = true,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "正在格式化…",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                val p = NfcHub.attackProgress
+                if (p != null && p.second > 0) {
+                    LinearProgressIndicator(
+                        progress = { p.first.toFloat() / p.second },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "${p.first} / ${p.second}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+        return
+    }
+
+    val report = NfcHub.attackReport
+    if (report != null && NfcHub.lastReportKind == AttackKind.Format &&
+        request == null && !NfcHub.attackRunning
+    ) {
+        Spacer(Modifier.height(18.dp))
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (report.ok) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(Modifier.padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (report.ok) Icons.Default.CheckCircle else Icons.Default.RestartAlt,
+                        contentDescription = null,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        report.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { NfcHub.cancelAttack() }) { Text("收起") }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    report.conclusion,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (report.ok) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        return
+    }
+
+    Spacer(Modifier.height(18.dp))
+    Surface(
+        onClick = {
+            if (NfcHub.attackRequest == null && !NfcHub.attackRunning) {
+                NfcHub.beginAttack(AttackRequest(kind = AttackKind.Format))
+            }
+        },
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth().pressFeedback(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer) {
+                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Default.RestartAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "格式化卡片（初始状态 / 救砖）",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "贴卡恢复：清数据、密钥与访问位复位；门禁卡写坏也能救",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

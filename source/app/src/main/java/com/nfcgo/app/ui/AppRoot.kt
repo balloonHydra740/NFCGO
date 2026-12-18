@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -47,6 +48,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import com.nfcgo.app.data.AppPrefs
 import com.nfcgo.app.data.CardRepository
 import com.nfcgo.app.data.LegalPrefs
 import com.nfcgo.app.nfc.NfcHub
@@ -58,6 +60,7 @@ import com.nfcgo.app.ui.components.NfcWaves
 import com.nfcgo.app.ui.components.WalletGlyph
 import com.nfcgo.app.ui.home.HomeScreen
 import com.nfcgo.app.ui.legal.TermsScreen
+import com.nfcgo.app.ui.settings.SettingsScreen
 import com.nfcgo.app.ui.theme.NFCGOTheme
 import com.nfcgo.app.ui.tools.M1WorkbenchScreen
 import com.nfcgo.app.ui.tools.ToolScreen
@@ -94,6 +97,7 @@ sealed interface Screen {
     data object Compose : Screen
     data object Attack : Screen
     data object About : Screen
+    data object Settings : Screen
     data class Writer(val kind: String) : Screen
     data class Detail(val cardId: String) : Screen
     data class Write(val cardId: String) : Screen
@@ -108,6 +112,7 @@ private fun Screen.toKey(): String = when (this) {
     Screen.Compose -> "compose"
     Screen.Attack -> "attack"
     Screen.About -> "about"
+    Screen.Settings -> "settings"
     is Screen.Writer -> "writer|$kind"
     is Screen.Detail -> "detail|$cardId"
     is Screen.Write -> "write|$cardId"
@@ -122,6 +127,7 @@ private fun screenFromKey(key: String): Screen {
         "compose" -> Screen.Compose
         "attack" -> Screen.Attack
         "about" -> Screen.About
+        "settings" -> Screen.Settings
         "writer" -> Screen.Writer(parts.getOrElse(1) { "Text" })
         "detail" -> Screen.Detail(parts.getOrElse(1) { "" })
         "write" -> Screen.Write(parts.getOrElse(1) { "" })
@@ -141,8 +147,11 @@ private val ScreenStackSaver = listSaver<MutableState<List<Screen>>, String>(
 fun NFCGOApp() {
     val context = LocalContext.current
     LaunchedEffect(Unit) { CardRepository.init(context.applicationContext) }
+    AppPrefs.init(context)
+    // 写入工坊首页的滚动位置提升到根层：进入二级编辑页再返回时维持原位，不回到顶部。
+    val composeScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
 
-    NFCGOTheme {
+    NFCGOTheme(themeColorKey = AppPrefs.themeColor, darkMode = AppPrefs.darkMode) {
         var accepted by remember { mutableStateOf(LegalPrefs.accepted(context)) }
         if (!accepted) {
             TermsScreen(
@@ -190,7 +199,9 @@ fun NFCGOApp() {
                 NfcHub.cancelWrite()
             }
             if ((current is Screen.Tools || current is Screen.Compose ||
-                    current is Screen.M1Workbench) && NfcHub.attackRequest != null
+                    current is Screen.M1Workbench || current is Screen.Detail ||
+                    current is Screen.Home) &&
+                NfcHub.attackRequest != null
             ) {
                 NfcHub.cancelAttack()
             }
@@ -370,8 +381,9 @@ fun NFCGOApp() {
                         Screen.Home -> HomeScreen(
                             onOpenCard = { go(Screen.Detail(it)) },
                             onOpenWallet = { switchTab(Screen.Wallet) },
-                            onOpenAbout = { go(Screen.About) },
+                            onOpenSettings = { go(Screen.Settings) },
                         )
+                        Screen.Settings -> SettingsScreen(onBack = { pop() })
                         Screen.About -> AboutScreen(onBack = { pop() })
                         Screen.Wallet -> WalletScreen(
                             onOpenCard = { go(Screen.Detail(it)) },
@@ -383,6 +395,7 @@ fun NFCGOApp() {
                                 expandCard = true
                                 go(Screen.Writer(kind.name))
                             },
+                            scrollState = composeScroll,
                         )
                         is Screen.Writer -> WriterScreen(
                             kind = runCatching { WriteKind.valueOf(screen.kind) }

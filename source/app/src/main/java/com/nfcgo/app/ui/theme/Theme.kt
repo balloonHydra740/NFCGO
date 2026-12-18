@@ -1,29 +1,42 @@
 package com.nfcgo.app.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.lerp
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF4755C6),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDFE1FF),
-    onPrimaryContainer = Color(0xFF00105C),
-    secondary = Color(0xFF5B5D72),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE0E1F9),
-    onSecondaryContainer = Color(0xFF181A2C),
-    tertiary = Color(0xFF77536D),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFD7F1),
-    onTertiaryContainer = Color(0xFF2D1228),
+/** 可选主题色：每个用一个 seed 色生成浅色 / 深色两套配色。 */
+data class ThemeColorOption(val key: String, val label: String, val seed: Color)
+
+val THEME_COLORS = listOf(
+    ThemeColorOption("default", "靛蓝", Color(0xFF4755C6)),
+    ThemeColorOption("green", "翠绿", Color(0xFF2E7D4F)),
+    ThemeColorOption("cyan", "青蓝", Color(0xFF0F7B8A)),
+    ThemeColorOption("pink", "玫红", Color(0xFFB23A6B)),
+    ThemeColorOption("amber", "琥珀", Color(0xFFB26A00)),
+    ThemeColorOption("violet", "紫罗兰", Color(0xFF7B3FB5)),
+)
+
+private fun seedFor(key: String): Color =
+    THEME_COLORS.firstOrNull { it.key == key }?.seed ?: THEME_COLORS.first().seed
+
+private fun lightScheme(seed: Color): ColorScheme = lightColorScheme(
+    primary = seed,
+    onPrimary = Color.White,
+    primaryContainer = lerp(seed, Color.White, 0.82f),
+    onPrimaryContainer = lerp(seed, Color.Black, 0.62f),
+    secondary = lerp(seed, Color(0xFF5B5D72), 0.55f),
+    onSecondary = Color.White,
+    secondaryContainer = lerp(seed, Color(0xFFE0E1F9), 0.85f),
+    onSecondaryContainer = lerp(seed, Color.Black, 0.70f),
+    tertiary = lerp(seed, Color(0xFF77536D), 0.40f),
+    onTertiary = Color.White,
+    tertiaryContainer = lerp(seed, Color(0xFFFFD7F1), 0.82f),
+    onTertiaryContainer = lerp(seed, Color.Black, 0.55f),
     background = Color(0xFFFBF8FF),
     onBackground = Color(0xFF1A1B24),
     surface = Color(0xFFFBF8FF),
@@ -33,24 +46,24 @@ private val LightColors = lightColorScheme(
     outline = Color(0xFF767680),
     outlineVariant = Color(0xFFC7C5D1),
     error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
+    onError = Color.White,
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
 )
 
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFBDC3FF),
-    onPrimary = Color(0xFF13248F),
-    primaryContainer = Color(0xFF313DA9),
-    onPrimaryContainer = Color(0xFFDFE1FF),
-    secondary = Color(0xFFC4C5DD),
-    onSecondary = Color(0xFF2D2F42),
-    secondaryContainer = Color(0xFF43455A),
-    onSecondaryContainer = Color(0xFFE0E1F9),
-    tertiary = Color(0xFFE6B9D9),
-    onTertiary = Color(0xFF442639),
-    tertiaryContainer = Color(0xFF5D3C51),
-    onTertiaryContainer = Color(0xFFFFD7F1),
+private fun darkScheme(seed: Color): ColorScheme = darkColorScheme(
+    primary = lerp(seed, Color.White, 0.62f),
+    onPrimary = lerp(seed, Color.Black, 0.72f),
+    primaryContainer = lerp(seed, Color.Black, 0.35f),
+    onPrimaryContainer = lerp(seed, Color.White, 0.78f),
+    secondary = lerp(seed, Color(0xFFC4C5DD), 0.70f),
+    onSecondary = lerp(seed, Color.Black, 0.72f),
+    secondaryContainer = lerp(seed, Color(0xFF43455A), 0.75f),
+    onSecondaryContainer = lerp(seed, Color.White, 0.82f),
+    tertiary = lerp(seed, Color(0xFFE6B9D9), 0.65f),
+    onTertiary = lerp(seed, Color.Black, 0.65f),
+    tertiaryContainer = lerp(seed, Color(0xFF5D3C51), 0.60f),
+    onTertiaryContainer = lerp(seed, Color.White, 0.80f),
     background = Color(0xFF121318),
     onBackground = Color(0xFFE3E1EA),
     surface = Color(0xFF121318),
@@ -67,17 +80,18 @@ private val DarkColors = darkColorScheme(
 
 @Composable
 fun NFCGOTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    themeColorKey: String = "default",
+    darkMode: Int = 0,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkColors
-        else -> LightColors
+    val darkTheme = when (darkMode) {
+        1 -> false
+        2 -> true
+        else -> isSystemInDarkTheme()
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    val seed = seedFor(themeColorKey)
+    MaterialTheme(
+        colorScheme = if (darkTheme) darkScheme(seed) else lightScheme(seed),
+        content = content,
+    )
 }
