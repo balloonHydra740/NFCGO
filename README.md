@@ -7,7 +7,7 @@ Jetpack Compose + Material 3，单 Activity。核心功能离线可用；仅「�
 - **源码**：https://github.com/balloonHydra740/NFCGO
 - **许可证**：GNU General Public License v3.0 or later
 - **包名**：`balloonHydra740.nfcgo.android.app`
-- **版本**：1.2（versionCode 11）
+- **版本**：1.3 正式版（versionCode 15）
 - **minSdk / targetSdk**：26 / 37
 
 ## 功能
@@ -38,18 +38,21 @@ Jetpack Compose + Material 3，单 Activity。核心功能离线可用；仅「�
 - 终端放行分级策略；
 - 协议/PRNG 探测、离线 `mfkey64` 密钥恢复（Crypto1）。
 
-### 其它
+### 设置与其它
 
+- 设置页：深色模式（跟随系统 / 浅色 / 深色）、6 套主题色、关闭写入工坊「复制 / 克隆」建议；
+- 「关于」整合在设置页底部（作者、源码、许可证、第三方组件、使用条款）；
+- 格式化卡到初始状态（M1 恢复出厂密钥与访问位、NDEF 空白、门禁卡救砖）；
+- 写入工坊支持连续写入（同内容连写多张）；
 - 首次启动使用条款 + GPL-3.0 许可确认；
-- 关于页：作者、源码、许可证、第三方组件；
 - HCE（ISO-DEP / NFC-F）模拟（仅对 CPU 卡终端有效）。
 
 ## 安装
 
-发布版 APK 位于 [`app/1.2/NFCGO-v1.2.apk`](app/1.2/NFCGO-v1.2.apk)（含 SHA256SUMS 校验）。
+发布版 APK 位于 [`app/1.3/NFCGO-v1.3.apk`](app/1.3/NFCGO-v1.3.apk)（含 SHA256SUMS 校验）。
 
 ```bash
-adb install -r app/1.2/NFCGO-v1.2.apk
+adb install -r app/1.3/NFCGO-v1.3.apk
 ```
 
 也可以把 APK 传到手机后手动安装（需允许安装未知来源）。
@@ -99,7 +102,7 @@ keyPassword=******
 ## 目录
 
 ```
-app/1.0/ app/1.1/ app/1.2/   各版本发布 APK、README 与 SHA256SUMS
+app/1.0/ app/1.1/ app/1.2/ app/1.2.1/ app/1.2.2/ app/1.2.3/ app/1.3/   各版本发布 APK、README 与 SHA256SUMS
 source/            完整 Android 工程（可直接用 Android Studio 打开）
 docs/              攻击与写入说明、界面截图
 tools/             Crypto1 / mfkey64 Python 参考实现（交叉验证）
